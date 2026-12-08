@@ -61,20 +61,24 @@ pipeline {
                     sh """
                         set -e
                         IMAGE="\${DOCKER_USERNAME}/tf-aws-cli-nti:\${BUILD_NUMBER}"
+                        CONTAINER_NAME="tf-plan-\${BUILD_TAG}"
                         docker pull "\${IMAGE}"
-                        docker run --rm \
+                        docker run -d --name "\${CONTAINER_NAME}" \
                             -e AWS_ACCESS_KEY_ID="\${AWS_ACCESS_KEY_ID}" \
                             -e AWS_SECRET_ACCESS_KEY="\${AWS_SECRET_ACCESS_KEY}" \
                             -e AWS_DEFAULT_REGION="\${AWS_DEFAULT_REGION}" \
-                            -v "\$(pwd):/workspace" \
                             -w /workspace \
                             "\${IMAGE}" \
-                            bash -c "
-                                set -e
-                                terraform -chdir=${TF_DIR} init -input=false
-                                terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${params.WORKSPACE}
-                                terraform -chdir=${TF_DIR} plan -input=false -out=tfplan-${params.WORKSPACE}
-                            "
+                            sleep 3600
+                        docker cp . "\${CONTAINER_NAME}:/workspace"
+                        docker exec "\${CONTAINER_NAME}" bash -c "
+                            set -e
+                            terraform -chdir=${TF_DIR} init -input=false
+                            terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${params.WORKSPACE}
+                            terraform -chdir=${TF_DIR} plan -input=false -out=tfplan-${params.WORKSPACE}
+                        "
+                        docker cp "\${CONTAINER_NAME}:/workspace/${TF_DIR}/tfplan-${params.WORKSPACE}" "./${TF_DIR}/tfplan-${params.WORKSPACE}" || true
+                        docker rm -f "\${CONTAINER_NAME}"
                     """
                 }
             }
@@ -103,20 +107,23 @@ pipeline {
                     sh """
                         set -e
                         IMAGE="\${DOCKER_USERNAME}/tf-aws-cli-nti:\${BUILD_NUMBER}"
+                        CONTAINER_NAME="tf-apply-\${BUILD_TAG}"
                         docker pull "\${IMAGE}"
-                        docker run --rm \
+                        docker run -d --name "\${CONTAINER_NAME}" \
                             -e AWS_ACCESS_KEY_ID="\${AWS_ACCESS_KEY_ID}" \
                             -e AWS_SECRET_ACCESS_KEY="\${AWS_SECRET_ACCESS_KEY}" \
                             -e AWS_DEFAULT_REGION="\${AWS_DEFAULT_REGION}" \
-                            -v "\$(pwd):/workspace" \
                             -w /workspace \
                             "\${IMAGE}" \
-                            bash -c "
-                                set -e
-                                terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE}
-                                terraform -chdir=${TF_DIR} apply -input=false -auto-approve tfplan-${params.WORKSPACE}
-                                terraform -chdir=${TF_DIR} output
-                            "
+                            sleep 3600
+                        docker cp . "\${CONTAINER_NAME}:/workspace"
+                        docker exec "\${CONTAINER_NAME}" bash -c "
+                            set -e
+                            terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE}
+                            terraform -chdir=${TF_DIR} apply -input=false -auto-approve tfplan-${params.WORKSPACE}
+                            terraform -chdir=${TF_DIR} output
+                        "
+                        docker rm -f "\${CONTAINER_NAME}"
                     """
                 }
             }
@@ -125,6 +132,7 @@ pipeline {
 
     post {
         always {
+            sh "docker rm -f tf-plan-\${BUILD_TAG} tf-apply-\${BUILD_TAG} 2>/dev/null || true"
             sh "docker logout || true"
         }
         success {
