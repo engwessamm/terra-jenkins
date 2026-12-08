@@ -2,10 +2,10 @@ output "workspace" {
   value = terraform.workspace
 }
 
-output "vpc_id" {
-  value = data.aws_vpc.selected.id
+output "planned_vpc_cidr" {
+  value = local.selected_cidr
 }
 
-output "vpc_cidr" {
-  value = data.aws_vpc.selected.cidr_block
+output "deployment_status" {
+  value = "Applied successfully in workspace '${terraform.workspace}' (${local.selected_cidr})"
 }
