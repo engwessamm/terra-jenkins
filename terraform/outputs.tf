@@ -3,9 +3,9 @@ output "workspace" {
 }
 
 output "vpc_id" {
-  value = aws_vpc.main.id
+  value = data.aws_vpc.selected.id
 }
 
 output "vpc_cidr" {
-  value = aws_vpc.main.cidr_block
+  value = data.aws_vpc.selected.cidr_block
 }
