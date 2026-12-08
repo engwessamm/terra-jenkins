@@ -2,10 +2,6 @@ terraform {
   required_version = ">= 1.3.0"
 
   required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
     null = {
       source  = "hashicorp/null"
       version = "~> 3.2"
@@ -13,18 +9,19 @@ terraform {
   }
 }
 
-provider "aws" {
-  region = var.aws_region
+locals {
+  env_cidrs = {
+    dev  = "10.0.0.0/16"
+    stg  = "10.10.0.0/16"
+    prod = "10.20.0.0/16"
+  }
+  selected_cidr = lookup(local.env_cidrs, terraform.workspace, "10.99.0.0/16")
 }
 
-data "aws_vpc" "selected" {
-  default = true
-}
-
-resource "null_resource" "env_deployment" {
+resource "null_resource" "workspace_state" {
   triggers = {
     workspace = terraform.workspace
-    vpc_id    = data.aws_vpc.selected.id
-    cidr      = data.aws_vpc.selected.cidr_block
+    cidr_block = local.selected_cidr
+    managed_by = "Jenkins-Terraform-CD"
   }
 }
