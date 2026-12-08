@@ -3,16 +3,20 @@ pipeline {
 
     parameters {
         choice(
-            name: 'TF_WORKSPACE',
+            name: 'WORKSPACE',
             choices: ['dev', 'stg', 'prod'],
-            description: 'Choose target workspace: dev, stg, or prod'
+            description: 'Select Terraform workspace (dev, stg, prod)'
+        )
+        string(
+            name: 'TF_IMAGE_TAG',
+            defaultValue: 'latest',
+            description: 'Tag for custom Terraform + AWS CLI Docker image'
         )
     }
 
     environment {
-        TF_IMAGE_NAME      = 'tf-aws-cli-nti'
-        TF_DIR             = 'terraform'
         AWS_DEFAULT_REGION = 'us-east-1'
+        TF_DIR = '.'
     }
 
     stages {
@@ -27,12 +31,14 @@ pipeline {
                 ]) {
                     sh """
                         set -e
-                        docker build -f Dockerfile.tf -t ${TF_IMAGE_NAME}:${BUILD_NUMBER} .
-                        echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
-                        docker tag ${TF_IMAGE_NAME}:${BUILD_NUMBER} \$DOCKER_USERNAME/${TF_IMAGE_NAME}:${BUILD_NUMBER}
-                        docker tag ${TF_IMAGE_NAME}:${BUILD_NUMBER} \$DOCKER_USERNAME/${TF_IMAGE_NAME}:latest
-                        docker push \$DOCKER_USERNAME/${TF_IMAGE_NAME}:${BUILD_NUMBER}
-                        docker push \$DOCKER_USERNAME/${TF_IMAGE_NAME}:latest
+                        IMAGE_REPO="\${DOCKER_USERNAME}/tf-aws-cli-nti"
+                        TAG="\${BUILD_NUMBER}"
+                        docker build -f Dockerfile.tf -t "tf-aws-cli-nti:\${TAG}" .
+                        echo "\${DOCKER_PASSWORD}" | docker login -u "\${DOCKER_USERNAME}" --password-stdin
+                        docker tag "tf-aws-cli-nti:\${TAG}" "\${IMAGE_REPO}:\${TAG}"
+                        docker tag "tf-aws-cli-nti:\${TAG}" "\${IMAGE_REPO}:latest"
+                        docker push "\${IMAGE_REPO}:\${TAG}"
+                        docker push "\${IMAGE_REPO}:latest"
                     """
                 }
             }
@@ -41,23 +47,34 @@ pipeline {
         stage('Terraform Init, Workspace & Plan') {
             steps {
                 withCredentials([
-                    string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                    string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')
+                    usernamePassword(
+                        credentialsId: 'aws-access-key-id',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ),
+                    usernamePassword(
+                        credentialsId: 'docker',
+                        usernameVariable: 'DOCKER_USERNAME',
+                        passwordVariable: 'DOCKER_PASSWORD'
+                    )
                 ]) {
                     sh """
                         set -e
+                        IMAGE="\${DOCKER_USERNAME}/tf-aws-cli-nti:\${BUILD_NUMBER}"
+                        docker pull "\${IMAGE}"
                         docker run --rm \
-                          -v "\$(pwd)/${TF_DIR}:/workspace" \
-                          -w /workspace \
-                          -e AWS_ACCESS_KEY_ID="\$AWS_ACCESS_KEY_ID" \
-                          -e AWS_SECRET_ACCESS_KEY="\$AWS_SECRET_ACCESS_KEY" \
-                          -e AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION}" \
-                          ${TF_IMAGE_NAME}:${BUILD_NUMBER} \
-                          sh -c "
-                            terraform init -input=false
-                            terraform workspace select ${params.TF_WORKSPACE} || terraform workspace new ${params.TF_WORKSPACE}
-                            terraform plan -input=false -out=tfplan
-                          "
+                            -e AWS_ACCESS_KEY_ID="\${AWS_ACCESS_KEY_ID}" \
+                            -e AWS_SECRET_ACCESS_KEY="\${AWS_SECRET_ACCESS_KEY}" \
+                            -e AWS_DEFAULT_REGION="\${AWS_DEFAULT_REGION}" \
+                            -v "\${WORKSPACE_DIR:-${PWD}}:/workspace" \
+                            -w /workspace \
+                            "\${IMAGE}" \
+                            bash -c "
+                                set -e
+                                terraform -chdir=${TF_DIR} init -input=false
+                                terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${params.WORKSPACE}
+                                terraform -chdir=${TF_DIR} plan -input=false -out=tfplan-${params.WORKSPACE}
+                            "
                     """
                 }
             }
@@ -65,35 +82,40 @@ pipeline {
 
         stage('Human Delivery Approval') {
             steps {
-                input(
-                    message: "Approve Terraform Apply (-auto-approve) for workspace '${params.TF_WORKSPACE}'?",
-                    ok: "Approve & Deploy",
-                    submitterParameter: 'APPROVED_BY'
-                )
-                echo "Approved by: ${env.APPROVED_BY ?: 'operator'} | Workspace: ${params.TF_WORKSPACE}"
+                input message: "Approve Terraform Apply (-auto-approve) for workspace '${params.WORKSPACE}'?", ok: "Proceed"
             }
         }
 
         stage('Terraform Apply (Auto-Approve)') {
             steps {
                 withCredentials([
-                    string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
-                    string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')
+                    usernamePassword(
+                        credentialsId: 'aws-access-key-id',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    ),
+                    usernamePassword(
+                        credentialsId: 'docker',
+                        usernameVariable: 'DOCKER_USERNAME',
+                        passwordVariable: 'DOCKER_PASSWORD'
+                    )
                 ]) {
                     sh """
                         set -e
+                        IMAGE="\${DOCKER_USERNAME}/tf-aws-cli-nti:\${BUILD_NUMBER}"
                         docker run --rm \
-                          -v "\$(pwd)/${TF_DIR}:/workspace" \
-                          -w /workspace \
-                          -e AWS_ACCESS_KEY_ID="\$AWS_ACCESS_KEY_ID" \
-                          -e AWS_SECRET_ACCESS_KEY="\$AWS_SECRET_ACCESS_KEY" \
-                          -e AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION}" \
-                          ${TF_IMAGE_NAME}:${BUILD_NUMBER} \
-                          sh -c "
-                            terraform workspace select ${params.TF_WORKSPACE}
-                            terraform apply -auto-approve -input=false tfplan
-                            terraform output
-                          "
+                            -e AWS_ACCESS_KEY_ID="\${AWS_ACCESS_KEY_ID}" \
+                            -e AWS_SECRET_ACCESS_KEY="\${AWS_SECRET_ACCESS_KEY}" \
+                            -e AWS_DEFAULT_REGION="\${AWS_DEFAULT_REGION}" \
+                            -v "\${WORKSPACE_DIR:-${PWD}}:/workspace" \
+                            -w /workspace \
+                            "\${IMAGE}" \
+                            bash -c "
+                                set -e
+                                terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE}
+                                terraform -chdir=${TF_DIR} apply -input=false -auto-approve tfplan-${params.WORKSPACE}
+                                terraform -chdir=${TF_DIR} output
+                            "
                     """
                 }
             }
@@ -105,10 +127,10 @@ pipeline {
             sh "docker logout || true"
         }
         success {
-            echo "Deployment succeeded on workspace '${params.TF_WORKSPACE}'!"
+            echo "Pipeline succeeded on workspace '${params.WORKSPACE}'."
         }
         failure {
-            echo "Pipeline failed on workspace '${params.TF_WORKSPACE}'."
+            echo "Pipeline failed on workspace '${params.WORKSPACE}'."
         }
     }
 }
