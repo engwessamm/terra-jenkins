@@ -1,8 +1,14 @@
 terraform {
+  required_version = ">= 1.3.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 5.0"
+    }
+    null = {
+      source  = "hashicorp/null"
+      version = "~> 3.2"
     }
   }
 }
@@ -11,19 +17,19 @@ provider "aws" {
   region = var.aws_region
 }
 
-locals {
-  env = terraform.workspace
+variable "aws_region" {
+  type    = string
+  default = "us-east-1"
 }
 
-resource "aws_vpc" "main" {
-  cidr_block = local.env == "prod" ? "10.20.0.0/16" : local.env == "stg" ? "10.10.0.0/16" : "10.0.0.0/16"
+data "aws_vpc" "selected" {
+  default = true
+}
 
-  enable_dns_hostnames = true
-  enable_dns_support   = true
-
-  tags = {
-    Name        = "${var.project_name}-${local.env}-vpc"
-    Environment = local.env
-    ManagedBy   = "Jenkins-Terraform-CD"
+resource "null_resource" "env_deployment" {
+  triggers = {
+    workspace = terraform.workspace
+    vpc_id    = data.aws_vpc.selected.id
+    cidr      = data.aws_vpc.selected.cidr_block
   }
 }
