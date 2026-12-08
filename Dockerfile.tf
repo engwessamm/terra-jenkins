@@ -2,10 +2,12 @@ FROM zenika/terraform-aws-cli:latest
 
 USER root
 
-RUN apk add --no-cache \
-    bash \
-    git \
-    jq \
-    curl
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bash \
+        git \
+        jq \
+        curl \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
