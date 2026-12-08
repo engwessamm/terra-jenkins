@@ -34,20 +34,24 @@ pipeline {
                         set -eu
                         IMAGE="${TF_IMAGE}:${TF_IMAGE_TAG}"
                         PLAN_FILE="tfplan-${WORKSPACE}"
+                        CONTAINER_NAME="tf-plan-${BUILD_TAG}"
                         docker pull "$IMAGE"
-                        docker run --rm \
+                        docker run -d --name "$CONTAINER_NAME" \
                             -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
                             -e AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
                             -e AWS_DEFAULT_REGION="$AWS_DEFAULT_REGION" \
-                            -v "$(pwd):/workspace" \
                             -w /workspace \
                             "$IMAGE" \
-                            sh -c "
-                                set -eu
-                                terraform -chdir=${TF_DIR} init -input=false
-                                terraform -chdir=${TF_DIR} workspace select ${WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${WORKSPACE}
-                                terraform -chdir=${TF_DIR} plan -input=false -out=${PLAN_FILE}
-                            "
+                            sleep 3600
+                        docker cp . "${CONTAINER_NAME}:/workspace"
+                        docker exec "$CONTAINER_NAME" sh -c "
+                            set -eu
+                            terraform -chdir=${TF_DIR} init -input=false
+                            terraform -chdir=${TF_DIR} workspace select ${WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${WORKSPACE}
+                            terraform -chdir=${TF_DIR} plan -input=false -out=${PLAN_FILE}
+                        "
+                        docker cp "${CONTAINER_NAME}:/workspace/${TF_DIR}/." "./${TF_DIR}/"
+                        docker rm -f "$CONTAINER_NAME"
                     '''
                 }
             }
@@ -72,20 +76,24 @@ pipeline {
                         set -eu
                         IMAGE="${TF_IMAGE}:${TF_IMAGE_TAG}"
                         PLAN_FILE="tfplan-${WORKSPACE}"
+                        CONTAINER_NAME="tf-apply-${BUILD_TAG}"
                         docker pull "$IMAGE"
-                        docker run --rm \
+                        docker run -d --name "$CONTAINER_NAME" \
                             -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
                             -e AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
                             -e AWS_DEFAULT_REGION="$AWS_DEFAULT_REGION" \
-                            -v "$(pwd):/workspace" \
                             -w /workspace \
                             "$IMAGE" \
-                            sh -c "
-                                set -eu
-                                terraform -chdir=${TF_DIR} workspace select ${WORKSPACE}
-                                terraform -chdir=${TF_DIR} apply -input=false -auto-approve ${PLAN_FILE}
-                                terraform -chdir=${TF_DIR} output
-                            "
+                            sleep 3600
+                        docker cp . "${CONTAINER_NAME}:/workspace"
+                        docker exec "$CONTAINER_NAME" sh -c "
+                            set -eu
+                            terraform -chdir=${TF_DIR} init -input=false
+                            terraform -chdir=${TF_DIR} workspace select ${WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${WORKSPACE}
+                            terraform -chdir=${TF_DIR} apply -input=false -auto-approve ${PLAN_FILE}
+                            terraform -chdir=${TF_DIR} output
+                        "
+                        docker rm -f "$CONTAINER_NAME"
                     '''
                 }
             }
@@ -93,6 +101,11 @@ pipeline {
     }
 
     post {
+        always {
+            sh '''
+                docker rm -f "tf-plan-${BUILD_TAG}" "tf-apply-${BUILD_TAG}" 2>/dev/null || true
+            '''
+        }
         success {
             echo "Pipeline succeeded on workspace '${params.WORKSPACE}'."
         }
