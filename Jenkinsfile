@@ -30,24 +30,25 @@ pipeline {
                         passwordVariable: 'AWS_SECRET_ACCESS_KEY'
                     )
                 ]) {
-                    sh """
-                        set -e
-                        IMAGE="\${TF_IMAGE}:\${params.TF_IMAGE_TAG}"
-                        docker pull "\${IMAGE}"
+                    sh '''
+                        set -eu
+                        IMAGE="${TF_IMAGE}:${TF_IMAGE_TAG}"
+                        PLAN_FILE="tfplan-${WORKSPACE}"
+                        docker pull "$IMAGE"
                         docker run --rm \
-                            -e AWS_ACCESS_KEY_ID="\${AWS_ACCESS_KEY_ID}" \
-                            -e AWS_SECRET_ACCESS_KEY="\${AWS_SECRET_ACCESS_KEY}" \
-                            -e AWS_DEFAULT_REGION="\${AWS_DEFAULT_REGION}" \
-                            -v "\$(pwd):/workspace" \
+                            -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
+                            -e AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
+                            -e AWS_DEFAULT_REGION="$AWS_DEFAULT_REGION" \
+                            -v "$(pwd):/workspace" \
                             -w /workspace \
-                            "\${IMAGE}" \
+                            "$IMAGE" \
                             sh -c "
-                                set -e
+                                set -eu
                                 terraform -chdir=${TF_DIR} init -input=false
-                                terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${params.WORKSPACE}
-                                terraform -chdir=${TF_DIR} plan -input=false -out=tfplan-${params.WORKSPACE}
+                                terraform -chdir=${TF_DIR} workspace select ${WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${WORKSPACE}
+                                terraform -chdir=${TF_DIR} plan -input=false -out=${PLAN_FILE}
                             "
-                    """
+                    '''
                 }
             }
         }
@@ -67,24 +68,25 @@ pipeline {
                         passwordVariable: 'AWS_SECRET_ACCESS_KEY'
                     )
                 ]) {
-                    sh """
-                        set -e
-                        IMAGE="\${TF_IMAGE}:\${params.TF_IMAGE_TAG}"
-                        docker pull "\${IMAGE}"
+                    sh '''
+                        set -eu
+                        IMAGE="${TF_IMAGE}:${TF_IMAGE_TAG}"
+                        PLAN_FILE="tfplan-${WORKSPACE}"
+                        docker pull "$IMAGE"
                         docker run --rm \
-                            -e AWS_ACCESS_KEY_ID="\${AWS_ACCESS_KEY_ID}" \
-                            -e AWS_SECRET_ACCESS_KEY="\${AWS_SECRET_ACCESS_KEY}" \
-                            -e AWS_DEFAULT_REGION="\${AWS_DEFAULT_REGION}" \
-                            -v "\$(pwd):/workspace" \
+                            -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
+                            -e AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
+                            -e AWS_DEFAULT_REGION="$AWS_DEFAULT_REGION" \
+                            -v "$(pwd):/workspace" \
                             -w /workspace \
-                            "\${IMAGE}" \
+                            "$IMAGE" \
                             sh -c "
-                                set -e
-                                terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE}
-                                terraform -chdir=${TF_DIR} apply -input=false -auto-approve tfplan-${params.WORKSPACE}
+                                set -eu
+                                terraform -chdir=${TF_DIR} workspace select ${WORKSPACE}
+                                terraform -chdir=${TF_DIR} apply -input=false -auto-approve ${PLAN_FILE}
                                 terraform -chdir=${TF_DIR} output
                             "
-                    """
+                    '''
                 }
             }
         }
