@@ -77,7 +77,7 @@ pipeline {
                             terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${params.WORKSPACE}
                             terraform -chdir=${TF_DIR} plan -input=false -out=tfplan-${params.WORKSPACE}
                         "
-                        docker cp "\${CONTAINER_NAME}:/workspace/${TF_DIR}/tfplan-${params.WORKSPACE}" "./${TF_DIR}/tfplan-${params.WORKSPACE}" || true
+                        docker cp "\${CONTAINER_NAME}:/workspace/${TF_DIR}/." "./${TF_DIR}/"
                         docker rm -f "\${CONTAINER_NAME}"
                     """
                 }
@@ -119,7 +119,8 @@ pipeline {
                         docker cp . "\${CONTAINER_NAME}:/workspace"
                         docker exec "\${CONTAINER_NAME}" bash -c "
                             set -e
-                            terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE}
+                            terraform -chdir=${TF_DIR} init -input=false
+                            terraform -chdir=${TF_DIR} workspace select ${params.WORKSPACE} || terraform -chdir=${TF_DIR} workspace new ${params.WORKSPACE}
                             terraform -chdir=${TF_DIR} apply -input=false -auto-approve tfplan-${params.WORKSPACE}
                             terraform -chdir=${TF_DIR} output
                         "
