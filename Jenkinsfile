@@ -35,6 +35,9 @@ pipeline {
                         IMAGE="${TF_IMAGE}:${TF_IMAGE_TAG}"
                         PLAN_FILE="tfplan-${WORKSPACE}"
                         CONTAINER_NAME="tf-plan-${BUILD_TAG}"
+
+                        chmod -R u+rwX "${TF_DIR}" 2>/dev/null || true
+
                         docker pull "$IMAGE"
                         docker run -d --name "$CONTAINER_NAME" \
                             -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
@@ -43,7 +46,9 @@ pipeline {
                             -w /workspace \
                             "$IMAGE" \
                             sleep 3600
+
                         docker cp . "${CONTAINER_NAME}:/workspace"
+                        docker exec -u 0 "$CONTAINER_NAME" chmod -R 777 /workspace
                         docker exec "$CONTAINER_NAME" sh -c "
                             set -eu
                             terraform -chdir=${TF_DIR} init -input=false
@@ -51,6 +56,7 @@ pipeline {
                             terraform -chdir=${TF_DIR} plan -input=false -out=${PLAN_FILE}
                         "
                         docker cp "${CONTAINER_NAME}:/workspace/${TF_DIR}/." "./${TF_DIR}/"
+                        chmod -R u+rwX "${TF_DIR}" 2>/dev/null || true
                         docker rm -f "$CONTAINER_NAME"
                     '''
                 }
@@ -77,6 +83,9 @@ pipeline {
                         IMAGE="${TF_IMAGE}:${TF_IMAGE_TAG}"
                         PLAN_FILE="tfplan-${WORKSPACE}"
                         CONTAINER_NAME="tf-apply-${BUILD_TAG}"
+
+                        chmod -R u+rwX "${TF_DIR}" 2>/dev/null || true
+
                         docker pull "$IMAGE"
                         docker run -d --name "$CONTAINER_NAME" \
                             -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
@@ -85,7 +94,9 @@ pipeline {
                             -w /workspace \
                             "$IMAGE" \
                             sleep 3600
+
                         docker cp . "${CONTAINER_NAME}:/workspace"
+                        docker exec -u 0 "$CONTAINER_NAME" chmod -R 777 /workspace
                         docker exec "$CONTAINER_NAME" sh -c "
                             set -eu
                             terraform -chdir=${TF_DIR} init -input=false
@@ -93,6 +104,8 @@ pipeline {
                             terraform -chdir=${TF_DIR} apply -input=false -auto-approve ${PLAN_FILE}
                             terraform -chdir=${TF_DIR} output
                         "
+                        docker cp "${CONTAINER_NAME}:/workspace/${TF_DIR}/." "./${TF_DIR}/"
+                        chmod -R u+rwX "${TF_DIR}" 2>/dev/null || true
                         docker rm -f "$CONTAINER_NAME"
                     '''
                 }
@@ -104,6 +117,7 @@ pipeline {
         always {
             sh '''
                 docker rm -f "tf-plan-${BUILD_TAG}" "tf-apply-${BUILD_TAG}" 2>/dev/null || true
+                chmod -R u+rwX "${TF_DIR}" 2>/dev/null || true
             '''
         }
         success {
